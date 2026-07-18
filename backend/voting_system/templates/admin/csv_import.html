@@ -1,0 +1,171 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">
+    <style>
+        .csv-import-container {
+            max-width: 800px;
+            margin: 20px auto;
+        }
+        .csv-import-container .module {
+            padding: 20px;
+        }
+        .csv-import-container .form-row {
+            padding: 15px 0;
+        }
+        .csv-import-container .file-input-wrapper {
+            background: #f8f9fa;
+            border: 2px dashed #ccc;
+            border-radius: 8px;
+            padding: 30px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .csv-import-container .file-input-wrapper:hover {
+            border-color: #79aec8;
+            background: #f0f7fb;
+        }
+        .csv-import-container .file-input-wrapper input[type="file"] {
+            display: none;
+        }
+        .csv-import-container .file-input-wrapper label {
+            cursor: pointer;
+            font-size: 16px;
+            color: #666;
+        }
+        .csv-import-container .file-input-wrapper label .icon {
+            font-size: 48px;
+            display: block;
+            margin-bottom: 10px;
+        }
+        .csv-import-container .help-text {
+            background: #f8f8f8;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 15px 0;
+        }
+        .csv-import-container .help-text pre {
+            background: #fff;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .csv-import-container .submit-row {
+            margin-top: 20px;
+        }
+        .csv-import-container .errorlist {
+            color: #ba2121;
+            list-style: none;
+            padding: 0;
+        }
+    </style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% trans 'Home' %}</a>
+    &rsaquo; <a href="{% url 'admin:voting_system_student_changelist' %}">{% trans 'Students' %}</a>
+    &rsaquo; {% trans 'Import Students from CSV' %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="csv-import-container">
+    <div class="module">
+        <h2>📤 {% trans 'Import Students from CSV' %}</h2>
+        
+        <div class="help-text">
+            <h3>📋 CSV Format Requirements</h3>
+            <p><strong>Required columns:</strong></p>
+            <ul>
+                <li><code>full_name</code> - Student's full name (required)</li>
+                <li><code>email</code> - Email address (required)</li>
+                <li><code>house</code> - House name: Red, Blue, Green, Yellow (required)</li>
+                <li><code>student_class</code> - Class: 9, 10, 11, 12 (required)</li>
+                <li><code>section</code> - Section: A, B, C, D (optional, default: A)</li>
+                <li><code>username</code> - Username (optional, auto-generated from email)</li>
+                <li><code>password</code> - Password (optional, default: student123)</li>
+                <li><code>eligible_to_vote</code> - True/False (optional, default: True)</li>
+                <li><code>registration_number</code> - Custom registration number (optional)</li>
+            </ul>
+            
+            <h4 style="margin-top: 15px;">📝 Sample CSV Data</h4>
+            <pre>
+full_name,email,house,student_class,section,username,password,eligible_to_vote,registration_number
+Alice Johnson,alice@school.com,Red,10,A,alice123,pass123,True,REG-ALI001
+Bob Smith,bob@school.com,Blue,10,A,bob456,pass456,True,REG-BOB002
+Carol Davis,carol@school.com,Green,10,A,carol789,pass789,True,REG-CAR003
+David Wilson,david@school.com,Yellow,10,A,david101,pass101,True,REG-DAV004
+            </pre>
+            
+            <div style="margin-top: 10px; padding: 10px; background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 4px;">
+                <strong>💡 Tip:</strong> Download the template below to get started.
+            </div>
+        </div>
+        
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            
+            {% if form.errors %}
+                <ul class="errorlist">
+                    {% for error in form.non_field_errors %}
+                        <li>{{ error }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            
+            <div class="form-row">
+                <div class="file-input-wrapper" onclick="document.getElementById('id_csv_file').click()">
+                    <span class="icon">📁</span>
+                    <label for="id_csv_file">
+                        <strong>Click to select CSV file</strong><br>
+                        <span style="font-size: 14px; color: #999;">or drag and drop</span>
+                    </label>
+                    {{ form.csv_file }}
+                </div>
+                {% if form.csv_file.errors %}
+                    <ul class="errorlist">
+                        {% for error in form.csv_file.errors %}
+                            <li>{{ error }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+            
+            <div class="submit-row">
+                <input type="submit" value="📤 Import Students" class="default" 
+                       style="background: #79aec8; padding: 12px 30px; border: none; border-radius: 4px; color: white; cursor: pointer; font-size: 14px;">
+                <a href="{% url 'admin:voting_system_student_changelist' %}" class="button" 
+                   style="padding: 12px 30px; background: #ccc; color: #333; text-decoration: none; border-radius: 4px; margin-left: 10px;">
+                    {% trans 'Cancel' %}
+                </a>
+            </div>
+        </form>
+        
+        <div style="margin-top: 20px; padding: 15px; background: #f0f7fb; border-radius: 4px;">
+            <h3>📥 Download Template</h3>
+            <p>Download a CSV template to fill with your student data:</p>
+            <a href="{% url 'admin:voting_system_student_changelist' %}?export=true" 
+               style="display: inline-block; padding: 8px 20px; background: #28a745; color: white; text-decoration: none; border-radius: 4px;">
+                📄 Download Template
+            </a>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Show selected file name
+    document.getElementById('id_csv_file').addEventListener('change', function(e) {
+        const fileName = e.target.files[0]?.name || 'No file selected';
+        const label = document.querySelector('.file-input-wrapper label');
+        label.innerHTML = `
+            <strong>Selected:</strong> ${fileName}<br>
+            <span style="font-size: 14px; color: #28a745;">✓ Ready to import</span>
+        `;
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@theme {
+  /* You can add custom theme variables here if needed */
+}
+
+@layer base {
+  body {
+    background-color: #0A0E27;
+    color: white;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}

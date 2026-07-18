@@ -1,0 +1,11 @@
+{% extends "admin/change_list.html" %}
+
+{% block object-tools-items %}
+    {{ block.super }}
+    <li>
+        <a href="import-csv/" class="addlink" 
+           style="background: #28a745; padding: 8px 15px; border-radius: 4px; color: white; text-decoration: none; display: inline-block; margin-right: 5px;">
+            📤 Import CSV
+        </a>
+    </li>
+{% endblock %}
