@@ -27,30 +27,61 @@ const CandidateApplicationPage = () => {
   const fetchAvailablePositions = async () => {
     try {
       const response = await api.get('/candidates/available_positions/');
-      console.log('API Response:', response.data);
+      console.log('📊 API Response:', response.data);
       setPositions(response.data.positions || []);
       setStudentInfo(response.data.student);
     } catch (error) {
+      console.error('❌ Error:', error);
       toast.error('Failed to load available positions');
     } finally {
       setLoadingPositions(false);
     }
   };
 
+  // ========== FIXED handleChange ==========
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData({ ...formData, [name]: value });
+    
+    // Update the form data for the field that changed
+    setFormData(prev => ({ ...prev, [name]: value }));
     
     // Auto-select house when position is selected
     if (name === 'position') {
+      // Use find() instead of filter() to get a single object
       const selectedPos = positions.find(p => p.value === value);
-      if (selectedPos && selectedPos.house_id) {
-        setFormData(prev => ({ ...prev, house_id: selectedPos.house_id }));
+      
+      console.log('📍 Selected position:', selectedPos);
+      
+      // Check if position exists
+      if (!selectedPos) {
+        toast.error('Invalid position selected');
+        setFormData(prev => ({ ...prev, position: '', house_id: '' }));
+        return;
+      }
+      
+      // Check availability
+      if (!selectedPos.is_available) {
+        toast.error(`❌ ${selectedPos.label} is not available. ${selectedPos.reason || 'Please select another position.'}`);
+        setFormData(prev => ({ ...prev, position: '', house_id: '' }));
+        return;
+      }
+      
+      // Set house_id if the position has one
+      if (selectedPos.house_id) {
+        console.log('🏠 Setting house_id to:', selectedPos.house_id);
+        setFormData(prev => ({ 
+          ...prev, 
+          house_id: selectedPos.house_id 
+        }));
       } else {
-        setFormData(prev => ({ ...prev, house_id: '' }));
+        setFormData(prev => ({ 
+          ...prev, 
+          house_id: '' 
+        }));
       }
     }
   };
+  // ========================================
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
@@ -61,6 +92,8 @@ const CandidateApplicationPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    
+    console.log('📝 Submitting:', formData);
     
     if (!formData.position) {
       toast.error('Please select a position');
@@ -96,6 +129,7 @@ const CandidateApplicationPage = () => {
       toast.success('✅ Candidate application submitted!');
       navigate('/dashboard');
     } catch (error) {
+      console.error('❌ Submission error:', error);
       toast.error(error.response?.data?.error || 'Application failed');
     } finally {
       setLoading(false);
@@ -110,7 +144,6 @@ const CandidateApplicationPage = () => {
     );
   }
 
-  // Filter available positions (only show those that are available)
   const availablePositions = positions.filter(p => p.is_available);
   const unavailablePositions = positions.filter(p => !p.is_available);
 
@@ -124,7 +157,6 @@ const CandidateApplicationPage = () => {
           <h1 className="text-2xl font-bold">📝 Apply as Candidate</h1>
         </div>
 
-        {/* Student Info */}
         {studentInfo && (
           <div className="bg-white/5 backdrop-blur-xl rounded-xl p-4 mb-6 border border-white/10">
             <p><strong>Student:</strong> {studentInfo.name}</p>
@@ -138,7 +170,6 @@ const CandidateApplicationPage = () => {
           animate={{ opacity: 1, y: 0 }}
           className="bg-white/5 backdrop-blur-xl rounded-2xl p-8 border border-white/10"
         >
-          {/* Available Positions */}
           {availablePositions.length > 0 && (
             <div className="mb-6">
               <h3 className="text-lg font-semibold text-[#00FF88] mb-3">✅ Available Positions</h3>
@@ -159,7 +190,6 @@ const CandidateApplicationPage = () => {
             </div>
           )}
 
-          {/* Unavailable Positions */}
           {unavailablePositions.length > 0 && (
             <div className="mb-6">
               <h3 className="text-lg font-semibold text-red-400 mb-3">🔒 Unavailable Positions</h3>
@@ -184,7 +214,6 @@ const CandidateApplicationPage = () => {
             </div>
           )}
 
-          {/* Application Form */}
           {availablePositions.length > 0 && (
             <form onSubmit={handleSubmit} className="space-y-6">
               <div>
@@ -198,9 +227,9 @@ const CandidateApplicationPage = () => {
                   className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-[#00D9FF] text-white"
                   required
                 >
-                  <option value="">Choose a position...</option>
+                  <option value="" className="bg-[#0A0E27] text-white">Choose a position...</option>
                   {availablePositions.map((pos, index) => (
-                    <option key={index} value={pos.value}>
+                    <option key={index} value={pos.value} className="bg-[#0A0E27] text-white">
                       {pos.label} {pos.house_name ? `(${pos.house_name})` : ''}
                     </option>
                   ))}

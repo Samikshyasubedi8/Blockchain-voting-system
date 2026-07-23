@@ -49,20 +49,20 @@ const DashboardPage = () => {
         {/* Header */}
         <div className="flex justify-between items-center mb-8">
           <div>
-            <h1 className="text-3xl font-bold">👋 Welcome, {user?.username || 'Student'}</h1>
+            <h1 className="text-3xl font-bold"> Welcome, {user?.username || 'Student'}</h1>
             <p className="text-gray-400">Dashboard • Blockchain Voting System</p>
           </div>
           <div className="flex items-center gap-4">
             <Link to="/change-password" className="text-[#00D9FF] hover:underline">
-              🔑 Change Password
+               Change Password
             </Link>
             <Link 
               to="/candidate-application" 
               className="px-4 py-2 bg-gradient-to-r from-[#00D9FF] to-[#FF006E] rounded-lg text-sm font-semibold hover:opacity-90 transition"
               >
-                📝 Apply as Candidate
+                 Apply as Candidate
             </Link>
-            <Link to="/receipts" className="text-[#00D9FF] hover:underline">📜 My Receipts</Link>
+            <Link to="/receipts" className="text-[#00D9FF] hover:underline"> My Receipts</Link>
             <button onClick={logout} className="px-4 py-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30">
               Logout
             </button>

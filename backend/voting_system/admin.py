@@ -306,7 +306,7 @@ class ElectionAdmin(admin.ModelAdmin):
     search_fields = ['election_id', 'title']
     readonly_fields = ['election_id', 'total_votes_cast', 'created_at']
     filter_horizontal = ['candidates']
-    actions = ['duplicate_election', 'export_results_as_csv']
+    actions = ['duplicate_election', 'export_results_as_csv', 'publish_results']
     
     def duplicate_election(self, request, queryset):
         for election in queryset:
@@ -343,6 +343,15 @@ class ElectionAdmin(admin.ModelAdmin):
         
         return response
     export_results_as_csv.short_description = "Export election results to CSV"
+    def publish_results(self, request, queryset):
+        """Publish results for selected elections"""
+        for election in queryset:
+            if election.status == 'locked':
+                election.status = 'result_published'
+                election.results_published_at = timezone.now()
+                election.save()
+        self.message_user(request, f"Published results for {queryset.count()} elections.")
+    publish_results.short_description = "Publish results for selected elections"
 
 # ========== BLOCKCHAIN ADMIN ==========
 @admin.register(Block)
@@ -367,38 +376,48 @@ class BlockAdmin(admin.ModelAdmin):
 # ========== VOTE ADMIN ==========
 @admin.register(Vote)
 class VoteAdmin(admin.ModelAdmin):
-    list_display = ['vote_hash', 'voter', 'candidate', 'election', 'timestamp', 'ip_address']
-    list_filter = ['election', 'timestamp']
-    search_fields = ['vote_hash', 'voter__full_name', 'candidate__student__full_name']
-    readonly_fields = ['vote_hash', 'timestamp']
-    actions = ['export_votes_as_csv']
+    # Only show vote hash and timestamp - hide voter/candidate
+    list_display = ['vote_hash', 'created_at']
+    list_filter = ['created_at']
+    search_fields = ['vote_hash']
+    readonly_fields = ['vote_hash', 'created_at']
     
-    def export_votes_as_csv(self, request, queryset):
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = 'attachment; filename="votes_export.csv"'
-        
-        writer = csv.writer(response)
-        writer.writerow(['Vote Hash', 'Voter', 'Candidate', 'Election', 'Timestamp', 'IP Address'])
-        
-        for vote in queryset:
-            writer.writerow([
-                vote.vote_hash,
-                vote.voter.full_name,
-                vote.candidate.student.full_name,
-                vote.election.title,
-                vote.timestamp.strftime('%Y-%m-%d %H:%M:%S'),
-                vote.ip_address
-            ])
-        
-        return response
-    export_votes_as_csv.short_description = "Export votes to CSV"
+    
+    
+    
+    
+    def get_readonly_fields(self, request, obj=None):
+        # Make all fields read-only
+        return [f.name for f in self.model._meta.fields]
+    
+    def has_change_permission(self, request, obj=None):
+        # Prevent editing votes
+        return False
+    
+    def has_delete_permission(self, request, obj=None):
+        # Prevent deleting votes
+        return False
+    
+    def has_add_permission(self, request):
+        # Prevent adding votes manually
+        return False
+    
+    # ========== HIDE VOTER AND CANDIDATE INFO ==========
+    def get_queryset(self, request):
+        # Only show vote hash and timestamp
+        return super().get_queryset(request).only('vote_hash', 'created_at')
+    
+    # ========== REMOVE DETAIL VIEW ==========
+    def get_list_display_links(self, request, list_display):
+        # Prevent clicking on votes to see details
+        return None
 
 # ========== VOTE RECEIPT ADMIN ==========
 @admin.register(VoteReceipt)
 class VoteReceiptAdmin(admin.ModelAdmin):
-    list_display = ['receipt_id', 'vote', 'receipt_hash', 'created_at']
+    list_display = [ 'transaction_hash', 'created_at']
     search_fields = ['receipt_id', 'vote__vote_hash']
-    readonly_fields = ['receipt_id', 'receipt_hash', 'created_at']
+    readonly_fields = ['receipt_id', 'transaction_hash', 'block_hash', 'created_at']
 
 # ========== NOTIFICATION ADMIN ==========
 @admin.register(Notification)

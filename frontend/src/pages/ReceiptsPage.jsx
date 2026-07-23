@@ -13,7 +13,7 @@ const ReceiptsPage = () => {
 
   const fetchReceipts = async () => {
     try {
-      const response = await api.get('/voting/receipts/');
+      const response = await api.get('/voting/my_receipts/');
       setReceipts(response.data);
     } catch (error) {
       toast.error('Failed to load receipts');
@@ -35,7 +35,7 @@ const ReceiptsPage = () => {
       <div className="max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-3xl font-bold">📜 My Vote Receipts</h1>
+            <h1 className="text-3xl font-bold"> My Vote Receipts</h1>
             <p className="text-gray-400">Blockchain-verified receipts for all your votes</p>
           </div>
           <Link to="/dashboard" className="text-gray-400 hover:text-white">

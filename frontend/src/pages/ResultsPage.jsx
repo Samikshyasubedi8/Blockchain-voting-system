@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 const ResultsPage = () => {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectedElection, setSelectedElection] = useState(null);
 
   useEffect(() => {
     fetchResults();
@@ -14,7 +15,7 @@ const ResultsPage = () => {
 
   const fetchResults = async () => {
     try {
-      const response = await api.get('/results/');
+      const response = await api.get('/results/published/');
       setResults(response.data);
     } catch (error) {
       toast.error('Failed to load results');
@@ -57,12 +58,15 @@ const ResultsPage = () => {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
-              className="bg-white/5 backdrop-blur-xl rounded-xl p-6 border border-white/10 mb-6"
+              className="bg-white/5 backdrop-blur-xl rounded-xl p-6 border border-white/10 mb-6 hover:border-[#00D9FF]/30 transition-all"
             >
               <div className="flex justify-between items-center mb-4">
                 <div>
                   <h2 className="text-xl font-bold">{result.title}</h2>
-                  <p className="text-gray-400">{result.election_type}</p>
+                  <p className="text-gray-400">
+                    {result.election_type} 
+                    {result.house && ` • 🏠 ${result.house}`}
+                  </p>
                 </div>
                 <div className="text-right">
                   <span className="text-sm text-gray-400">Total Votes: {result.total_votes}</span>
@@ -74,12 +78,15 @@ const ResultsPage = () => {
                 </div>
               </div>
 
+              {/* Progress bars */}
               <div className="space-y-3">
                 {result.candidates.map((candidate, idx) => {
                   const isWinner = idx === 0 && result.winner?.name === candidate.name;
                   return (
                     <div key={candidate.candidate_id} className="flex items-center gap-4">
-                      <div className="w-32 text-sm text-gray-400">{candidate.name}</div>
+                      <div className="w-32 text-sm text-gray-400 truncate">
+                        {candidate.name}
+                      </div>
                       <div className="flex-1 bg-white/10 rounded-full h-4 overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
@@ -91,12 +98,16 @@ const ResultsPage = () => {
                         />
                       </div>
                       <div className="w-24 text-right">
-                        <span className="text-sm font-semibold">{candidate.votes} votes</span>
+                        <span className="text-sm font-semibold">{candidate.votes}</span>
                         <span className="text-xs text-gray-400 ml-1">({candidate.percentage}%)</span>
                       </div>
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="mt-3 text-xs text-gray-500">
+                Published: {new Date(result.published_at).toLocaleString()}
               </div>
             </motion.div>
           ))

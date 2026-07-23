@@ -65,15 +65,20 @@ class VoteSerializer(serializers.ModelSerializer):
         read_only_fields = ['vote_hash', 'timestamp']
 
 class VoteReceiptSerializer(serializers.ModelSerializer):
-    vote_details = VoteSerializer(source='vote', read_only=True)
-    
     class Meta:
         model = VoteReceipt
-        fields = '__all__'
+        fields = ['receipt_id', 'vote', 'receipt_hash', 'block_hash', 'transaction_hash', 'created_at']
+    
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Convert UUID to string
+        if 'vote' in data and data['vote']:
+            data['vote'] = str(data['vote'])
+        return data
 
 class VoteCastSerializer(serializers.Serializer):
-    candidate_id = serializers.IntegerField()
-    election_id = serializers.IntegerField()
+    candidate_id = serializers.UUIDField()
+    election_id = serializers.UUIDField() 
     
     def validate(self, data):
         election = Election.objects.filter(id=data['election_id'], status='active').first()

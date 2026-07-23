@@ -70,7 +70,7 @@ const LoginPage = () => {
         </form>
 
         <p className="text-center text-gray-500 text-sm mt-6">
-          Demo: username: student1, password: student123
+          
         </p>
       </motion.div>
     </div>

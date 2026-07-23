@@ -337,18 +337,16 @@ class Vote(models.Model):
     voter = models.ForeignKey(Student, on_delete=models.CASCADE, related_name='votes')
     candidate = models.ForeignKey(Candidate, on_delete=models.CASCADE, related_name='received_votes')
     election = models.ForeignKey(Election, on_delete=models.CASCADE, related_name='votes')
-    block = models.ForeignKey(Block, on_delete=models.CASCADE)
-    transaction_index = models.IntegerField()
-    encrypted_vote_data = models.TextField()
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     device_fingerprint = models.CharField(max_length=255, blank=True)
-    timestamp = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True)
     
     class Meta:
         unique_together = ['voter', 'election']
+        ordering = ['-created_at']
     
     def generate_vote_hash(self):
-        vote_string = f"{self.voter.id}{self.candidate.id}{self.election.id}{self.timestamp}"
+        vote_string = f"{self.voter.id}{self.candidate.id}{self.election.id}{self.created_at}"
         return hashlib.sha256(vote_string.encode()).hexdigest()
     
     def save(self, *args, **kwargs):
@@ -357,31 +355,26 @@ class Vote(models.Model):
         super().save(*args, **kwargs)
     
     def __str__(self):
-        return f"Vote {self.vote_hash[:8]}"
+        return f"Vote by {self.voter.full_name} for {self.candidate.student.full_name}"
 
 class VoteReceipt(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     receipt_id = models.CharField(max_length=50, unique=True, blank=True)
-    vote = models.OneToOneField(Vote, on_delete=models.CASCADE)
-    receipt_hash = models.CharField(max_length=64, unique=True, blank=True)
-    block_hash = models.CharField(max_length=64)
-    transaction_hash = models.CharField(max_length=64)
-    # QR Code removed
+    vote = models.OneToOneField(Vote, on_delete=models.CASCADE, related_name='receipt')
+    block_hash = models.CharField(max_length=255)
+    transaction_hash = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
     
-    def generate_receipt_hash(self):
-        receipt_string = f"{self.receipt_id}{self.vote.vote_hash}{self.created_at}"
-        return hashlib.sha256(receipt_string.encode()).hexdigest()
+    def generate_receipt_id(self):
+        return f"RCPT-{uuid.uuid4().hex[:8].upper()}"
     
     def save(self, *args, **kwargs):
         if not self.receipt_id:
-            self.receipt_id = f"RCPT-{uuid.uuid4().hex[:8].upper()}"
-        if not self.receipt_hash:
-            self.receipt_hash = self.generate_receipt_hash()
+            self.receipt_id = self.generate_receipt_id()
         super().save(*args, **kwargs)
     
     def __str__(self):
-        return f"Receipt {self.receipt_id}"
+        return self.receipt_id
 
 class Notification(models.Model):
     NOTIFICATION_TYPES = (

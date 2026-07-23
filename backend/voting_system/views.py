@@ -1,6 +1,6 @@
 import json
 from rest_framework import viewsets, status
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny, BasePermission
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.contrib.auth.models import Group
 from .models import *
 from .serializers import *
+from .blockchain import get_blockchain_core
 
 
 import csv
@@ -17,6 +18,18 @@ import io
 import openpyxl  # For Excel files
 from django.http import JsonResponse
 from django.contrib.auth.hashers import make_password
+
+
+from django.http import JsonResponse
+
+def test_api(request):
+    return JsonResponse({
+        'message': 'API is working!', 
+        'status': 'success',
+        'version': '1.0'
+    })
+
+
 
 def get_client_ip(request):
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
@@ -288,8 +301,29 @@ class AuthViewSet(viewsets.GenericViewSet):
     def login(self, request):
         username = request.data.get('username')
         password = request.data.get('password')
+        print("=" * 50)
+        print("🔑 LOGIN ATTEMPT")
+        print(f"   Username: {username}")
+        print(f"   Password: {password}")
+        print("=" * 50)
         
         user = authenticate(username=username, password=password)
+        
+        print(f"   Authenticated: {user is not None}")
+        if user:
+            print(f"   User ID: {user.id}")
+            print(f"   User Role: {user.role}")
+            print(f"   Is active: {user.is_active}")
+        else:
+            # Check if user exists
+            from django.contrib.auth import get_user_model
+            User = get_user_model()
+            user_exists = User.objects.filter(username=username).exists()
+            print(f"   User exists in DB: {user_exists}")
+            if user_exists:
+                user_obj = User.objects.get(username=username)
+                print(f"   Password check: {user_obj.check_password(password)}")
+            # user = authenticate(username=username, password=password)
         if user:
             if not user.is_active:
                 return Response({'error': 'Account is disabled'}, status=status.HTTP_403_FORBIDDEN)
@@ -377,6 +411,34 @@ class AuthViewSet(viewsets.GenericViewSet):
         )
         
         return Response({'message': 'Password changed successfully'})
+    
+    @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
+    def profile(self, request):
+        """Get current user profile"""
+        user = request.user
+        data = {
+            'id': user.id,
+            'username': user.username,
+            'email': user.email,
+            'role': user.role,
+            'is_active': user.is_active,
+        }
+        
+        if user.role == 'student' and hasattr(user, 'student_profile'):
+            student = user.student_profile
+            data['student'] = {
+                'full_name': student.full_name,
+                'student_id': student.student_id,
+                'registration_number': student.registration_number,
+                'house': student.house.name,
+                'student_class': student.student_class,
+                'section': student.section,
+                'has_voted': student.has_voted,
+                'is_eligible_to_vote': student.is_eligible_to_vote,
+            }
+        
+        return Response(data)
+    
 class StudentViewSet(viewsets.ModelViewSet):
     queryset = Student.objects.all()
     serializer_class = StudentSerializer
@@ -485,6 +547,7 @@ class CandidateViewSet(viewsets.ModelViewSet):
             
             # Student must belong to this house
             if student.house.id != house.id:
+                print(student.house.id, house.id)
                 return Response(
                     {'error': f'You can only apply for {house.name} house if you are a member of {house.name} house'},
                     status=status.HTTP_400_BAD_REQUEST
@@ -575,65 +638,69 @@ class CandidateViewSet(viewsets.ModelViewSet):
                 'message': 'Only students from classes 8-10 can apply'
             })
         
+        print("=" * 50)
+        print("📋 AVAILABLE POSITIONS")
+        print(f"👤 Student: {student.full_name}")
+        print(f"🏠 Student's House: {student.house.name}")
+        print(f"🔑 Student's House ID: {student.house.id}")
+        print("=" * 50)
+        
         positions = []
-        houses = []
         
-        # ========== HOUSE POSITIONS ==========
-        # Get all houses from the database
-        all_houses = House.objects.all()
+        # ========== FIX: Only show positions for the student's house ==========
+        # Get the student's house only, not all houses
+        student_house = student.house
         
-        for house in all_houses:
-            # Check if student belongs to this house
-            is_member = student.house.id == house.id
-            
-            # Check house captain position
-            has_applied_house_captain = Candidate.objects.filter(
-                student=student,
-                position='house_captain'
+        print(f"🏠 Showing positions only for: {student_house.name}")
+        
+        # ========== HOUSE POSITIONS (only for student's house) ==========
+        # House Captain
+        has_applied_house_captain = Candidate.objects.filter(
+            student=student,
+            position='house_captain'
+        ).exists()
+        
+        if not has_applied_house_captain:
+            has_captain = Candidate.objects.filter(
+                position='house_captain',
+                house=student_house,
+                status='approved'
             ).exists()
             
-            if not has_applied_house_captain:
-                # Check if house already has a captain
-                has_captain = Candidate.objects.filter(
-                    position='house_captain',
-                    house=house,
-                    status='approved'
-                ).exists()
-                
-                positions.append({
-                    'value': 'house_captain',
-                    'label': f'House Captain - {house.name}',
-                    'description': f'Lead {house.name} house',
-                    'house_id': str(house.id),
-                    'house_name': house.name,
-                    'is_member': is_member,
-                    'is_available': is_member and not has_captain,
-                    'reason': 'You must be a member of this house' if not is_member else 'Position already filled' if has_captain else 'Available'
-                })
-            
-            # Check vice house captain position
-            has_applied_vice = Candidate.objects.filter(
-                student=student,
-                position='vice_house_captain'
+            positions.append({
+                'value': 'house_captain',
+                'label': f'House Captain - {student_house.name}',
+                'description': f'Lead {student_house.name} house',
+                'house_id': str(student_house.id),
+                'house_name': student_house.name,
+                'is_member': True,
+                'is_available': not has_captain,
+                'reason': 'Position already filled' if has_captain else 'Available'
+            })
+        
+        # Vice House Captain
+        has_applied_vice = Candidate.objects.filter(
+            student=student,
+            position='vice_house_captain'
+        ).exists()
+        
+        if not has_applied_vice:
+            has_vice_captain = Candidate.objects.filter(
+                position='vice_house_captain',
+                house=student_house,
+                status='approved'
             ).exists()
             
-            if not has_applied_vice:
-                has_vice_captain = Candidate.objects.filter(
-                    position='vice_house_captain',
-                    house=house,
-                    status='approved'
-                ).exists()
-                
-                positions.append({
-                    'value': 'vice_house_captain',
-                    'label': f'Vice House Captain - {house.name}',
-                    'description': f'Support {house.name} house',
-                    'house_id': str(house.id),
-                    'house_name': house.name,
-                    'is_member': is_member,
-                    'is_available': is_member and not has_vice_captain,
-                    'reason': 'You must be a member of this house' if not is_member else 'Position already filled' if has_vice_captain else 'Available'
-                })
+            positions.append({
+                'value': 'vice_house_captain',
+                'label': f'Vice House Captain - {student_house.name}',
+                'description': f'Support {student_house.name} house',
+                'house_id': str(student_house.id),
+                'house_name': student_house.name,
+                'is_member': True,
+                'is_available': not has_vice_captain,
+                'reason': 'Position already filled' if has_vice_captain else 'Available'
+            })
         
         # ========== SCHOOL POSITIONS ==========
         # School Captain
@@ -682,16 +749,22 @@ class CandidateViewSet(viewsets.ModelViewSet):
                 'reason': 'Position already filled' if has_vice else 'Available'
             })
         
+        print(f"✅ Total positions returned: {len(positions)}")
+        for p in positions:
+            print(f"  - {p['label']}: available={p['is_available']}")
+        print("=" * 50)
+        
         return Response({
             'eligible': True,
             'student': {
                 'name': student.full_name,
                 'house': student.house.name,
-                'class': student.student_class
+                'class': student.student_class,
+                'house_id': str(student.house.id)
             },
             'positions': positions
         })
-    
+        
     @action(detail=False, methods=['get'])
     def my_applications(self, request):
         """Get all applications for the current student"""
@@ -723,13 +796,13 @@ class ElectionViewSet(viewsets.ModelViewSet):
         return Election.objects.filter(status__in=['active', 'result_published'])
     
     @action(detail=True, methods=['get'])
-def candidates(self, request, pk=None):
-    """Get all approved candidates for an election"""
-    election = self.get_object()
-    candidates = election.candidates.filter(status='approved')
-    serializer = CandidateSerializer(candidates, many=True)
-    return Response(serializer.data)
-
+    def candidates(self, request, pk=None):
+        """Get all approved candidates for an election"""
+        election = self.get_object()
+        candidates = election.candidates.filter(status='approved')
+        serializer = CandidateSerializer(candidates, many=True)
+        return Response(serializer.data)
+        
     @action(detail=False, methods=['get'])
     def active(self, request):
         """Get all active elections for the current user"""
@@ -875,6 +948,15 @@ def candidates(self, request, pk=None):
             'results': results
         })
     
+    @action(detail=True, methods=['get'])
+    def approved_candidates(self, request, pk=None):
+        """Get all approved candidates for an election"""
+        election = self.get_object()
+    # Get candidates that are approved
+        candidates = election.candidates.filter(status='approved')
+        serializer = CandidateSerializer(candidates, many=True)
+        return Response(serializer.data)
+
     @action(detail=True, methods=['post'])
     def add_candidate(self, request, pk=None):
         """Add a candidate to the election"""
@@ -907,95 +989,181 @@ class VotingViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['post'])
     @transaction.atomic
     def cast_vote(self, request):
-        serializer = VoteCastSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        
-        student = request.user.student_profile
-        
-        # Check if student already voted in this election
-        if Vote.objects.filter(voter=student, election_id=serializer.validated_data['election_id']).exists():
-            return Response({'error': 'You have already voted in this election'}, status=400)
-        
-        election = Election.objects.get(id=serializer.validated_data['election_id'])
-        candidate = Candidate.objects.get(id=serializer.validated_data['candidate_id'])
-        
-        # Check if election is active
-        if not election.is_active():
-            return Response({'error': 'Election is not active'}, status=400)
-        
-        # Check eligibility
-        if election.election_type in ['house_captain', 'vice_house_captain']:
-            if student.house != election.house:
-                return Response({'error': 'You can only vote for your own house candidates'}, status=400)
-            if candidate.house != student.house:
-                return Response({'error': 'You can only vote for candidates from your house'}, status=400)
-        
-        # Check if student is eligible to vote
-        if not student.is_eligible_to_vote:
-            return Response({'error': 'You are not eligible to vote'}, status=400)
-        
-        # Get blockchain
-        blockchain = Blockchain.get_chain()
-        
-        # Create encrypted vote
-        vote_data = {
-            'voter_id': student.id,
-            'candidate_id': candidate.id,
-            'election_id': election.id,
-            'timestamp': timezone.now().isoformat()
-        }
-        
-        # Add transaction
-        transaction = blockchain.add_transaction(
-            voter_id=student.id,
-            candidate_id=candidate.id,
-            election_id=election.id,
-            encrypted_vote=json.dumps(vote_data)
-        )
-        
-        # Mine block
-        block = blockchain.mine()
-        
-        # Create vote record
-        vote = Vote.objects.create(
-            voter=student,
-            candidate=candidate,
-            election=election,
-            block=block,
-            transaction_index=len(block.transactions) - 1,
-            encrypted_vote_data=json.dumps(vote_data),
-            ip_address=get_client_ip(request),
-            device_fingerprint=request.META.get('HTTP_USER_AGENT', '')
-        )
-        
-        # Update counts
-        candidate.vote_count += 1
-        candidate.save()
-        election.total_votes_cast += 1
-        election.save()
-        student.has_voted = True
-        student.last_voted_at = timezone.now()
-        student.save()
-        
-        # Create receipt
-        receipt = VoteReceipt.objects.create(
-            vote=vote,
-            block_hash=block.block_hash,
-            transaction_hash=transaction['vote_hash']
-        )
-        
-        AuditLog.objects.create(
-            user=request.user,
-            action='vote',
-            details={'election_id': election.id},
-            ip_address=get_client_ip(request),
-            device_info=request.META.get('HTTP_USER_AGENT', '')
-        )
-        
-        return Response({
-            'message': 'Vote cast successfully',
-            'receipt': VoteReceiptSerializer(receipt).data
-        })
+        """Cast a vote"""
+        try:
+            print("=" * 50)
+            print("📋 CAST VOTE CALLED")
+            print(f"👤 User: {request.user}")
+            print(f"📤 Request data: {request.data}")
+            print("=" * 50)
+            
+            # Check if user is authenticated
+            if not request.user.is_authenticated:
+                return Response(
+                    {'error': 'You must be logged in to vote'},
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+            
+            # Check if user is a student
+            if not hasattr(request.user, 'student_profile'):
+                return Response(
+                    {'error': 'Only students can vote'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+            
+            student = request.user.student_profile
+            
+            # Get data from request
+            election_id = request.data.get('election_id')
+            candidate_id = request.data.get('candidate_id')
+            
+            if not election_id or not candidate_id:
+                return Response(
+                    {'error': 'election_id and candidate_id are required'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Check if student already voted in this election
+            if Vote.objects.filter(voter=student, election_id=election_id).exists():
+                return Response(
+                    {'error': 'You have already voted in this election'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Get election
+            try:
+                election = Election.objects.get(id=election_id)
+            except Election.DoesNotExist:
+                return Response(
+                    {'error': 'Election not found'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            # Get candidate
+            try:
+                candidate = Candidate.objects.get(id=candidate_id)
+            except Candidate.DoesNotExist:
+                return Response(
+                    {'error': 'Candidate not found'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            # Check if election is active
+            now = timezone.now()
+            if election.status != 'active':
+                return Response(
+                    {'error': 'Election is not active'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            if not (election.start_date <= now <= election.end_date):
+                return Response(
+                    {'error': 'Election is not currently open for voting'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Check if student is eligible to vote
+            if not student.is_eligible_to_vote:
+                return Response(
+                    {'error': 'You are not eligible to vote'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Check class eligibility
+            if student.student_class < election.min_class_requirement or student.student_class > election.max_class_requirement:
+                return Response(
+                    {'error': f'Only students from class {election.min_class_requirement} to {election.max_class_requirement} can vote in this election'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Check house eligibility for house elections
+            if election.election_type in ['house_captain', 'vice_house_captain']:
+                if election.house and student.house != election.house:
+                    return Response(
+                        {'error': f'You can only vote in elections for your house ({student.house.name})'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                if candidate.house and candidate.house != student.house:
+                    return Response(
+                        {'error': f'You can only vote for candidates from your house ({student.house.name})'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            
+            # Create vote record
+            vote = Vote.objects.create(
+                voter=student,
+                candidate=candidate,
+                election=election,
+                ip_address=get_client_ip(request),
+                device_fingerprint=request.META.get('HTTP_USER_AGENT', '')
+            )
+
+
+            # Get blockchain instance
+            blockchain = Blockchain.get_chain()
+            core = get_blockchain_core()
+            
+            # Create encrypted vote data
+            vote_data = {
+                'vote_id': str(vote.id),
+                'voter_id': str(student.id),
+                'candidate_id': str(candidate.id),
+                'election_id': str(election.id),
+                'timestamp': timezone.now().isoformat()
+            }
+            
+            # Add transaction to blockchain
+            transaction = core.add_transaction(
+                blockchain,
+                voter_id=student.id,
+                candidate_id=candidate.id,
+                election_id=election.id,
+                encrypted_vote=json.dumps(vote_data)
+            )
+            
+            # Mine the block
+            block = core.mine(blockchain)
+            
+            # Update candidate vote count
+            candidate.vote_count += 1
+            candidate.save()
+            
+            # Update election total votes
+            election.total_votes_cast += 1
+            election.save()
+            
+            # Update student voting status
+            student.has_voted = True
+            student.last_voted_at = timezone.now()
+            student.save()
+            
+            # Create receipt
+            receipt = VoteReceipt.objects.create(
+                vote=vote,
+                block_hash=hashlib.sha256(f"{vote.id}{election.id}{timezone.now()}".encode()).hexdigest(),
+                transaction_hash=vote.vote_hash
+            )
+            
+            print(f"✅ Vote cast by {student.full_name} for {candidate.student.full_name}")
+            
+            return Response({
+                'success': True,
+                'message': 'Vote cast successfully',
+                'receipt': {
+                    'receipt_id': receipt.receipt_id,
+                    'transaction_hash': receipt.transaction_hash,
+                    'block_hash': receipt.block_hash,
+                }
+            }, status=status.HTTP_201_CREATED)
+            
+        except Exception as e:
+            print(f"❌ ERROR in cast_vote: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return Response(
+                {'error': f'An error occurred: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     @action(detail=False, methods=['get'])
     def eligible_elections(self, request):
@@ -1021,9 +1189,68 @@ class VotingViewSet(viewsets.GenericViewSet):
     
     @action(detail=False, methods=['get'])
     def my_receipts(self, request):
+        """Get all receipts for the current user"""
+        if not hasattr(request.user, 'student_profile'):
+            return Response(
+                {'error': 'Only students can view receipts'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
         student = request.user.student_profile
         receipts = VoteReceipt.objects.filter(vote__voter=student)
-        return Response(VoteReceiptSerializer(receipts, many=True).data)
+        
+        # Format the response with election and candidate info
+        data = []
+        for receipt in receipts:
+            data.append({
+                'id': str(receipt.id),
+                'receipt_id': receipt.receipt_id,
+                'transaction_hash': receipt.transaction_hash,
+                'block_hash': receipt.block_hash,
+                'created_at': receipt.created_at,
+                'election_title': receipt.vote.election.title,
+                'candidate_name': receipt.vote.candidate.student.full_name,
+            })
+        
+        return Response(data)
+    
+    @action(detail=False, methods=['get'])
+    def check_vote_status(self, request):
+        """Check if user has voted in an election"""
+        election_id = request.query_params.get('election_id')
+        
+        if not election_id:
+            return Response(
+                {'error': 'election_id parameter is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Check if user is a student
+        if not hasattr(request.user, 'student_profile'):
+            return Response(
+                {'error': 'Only students can check vote status'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        student = request.user.student_profile
+        
+        # Check if the election exists
+        try:
+            election = Election.objects.get(id=election_id)
+        except Election.DoesNotExist:
+            return Response(
+                {'error': 'Election not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Check if the student has voted in this election
+        has_voted = Vote.objects.filter(voter=student, election=election).exists()
+        
+        return Response({
+            'has_voted': has_voted,
+            'election_id': str(election.id),
+            'election_title': election.title
+        })
 
 class BlockchainViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
@@ -1072,93 +1299,140 @@ class BlockchainViewSet(viewsets.GenericViewSet):
             'last_block': BlockSerializer(Block.objects.first()).data if total_blocks > 0 else None,
         })
 
-class AdminDashboardViewSet(viewsets.GenericViewSet):
-    permission_classes = [IsAdminOrSuperAdmin]
-    
-    @action(detail=False, methods=['get'])
-    def stats(self, request):
-        """Get dashboard statistics"""
-        total_students = Student.objects.count()
-        total_candidates = Candidate.objects.filter(status='approved').count()
-        total_elections = Election.objects.count()
-        active_elections = Election.objects.filter(status='active').count()
-        total_votes = Vote.objects.count()
-        eligible = Student.objects.filter(is_eligible_to_vote=True).count()
-        turnout = (total_votes / eligible * 100) if eligible > 0 else 0
-        
-        # Get houses for dropdown
-        houses = House.objects.all().values('id', 'name', 'code', 'color')
-        
-        # Recent activities
-        recent_activities = AuditLog.objects.all()[:10]
-        
-        # Election results
-        elections_with_results = Election.objects.filter(status='result_published')
-        election_results = []
-        for election in elections_with_results:
-            results = []
-            for candidate in election.candidates.all().order_by('-vote_count'):
-                percentage = (candidate.vote_count / election.total_votes_cast * 100) if election.total_votes_cast > 0 else 0
-                results.append({
-                    'name': candidate.student.full_name,
-                    'votes': candidate.vote_count,
-                    'percentage': round(percentage, 2)
-                })
-            election_results.append({
-                'election_id': election.id,
-                'title': election.title,
-                'total_votes': election.total_votes_cast,
-                'candidates': results,
-                'winner': results[0] if results else None
-            })
-        
-        # Get current user's voting status
-        has_voted = False
-        user = request.user
-        if user.role == 'student' and hasattr(user, 'student_profile'):
-            has_voted = user.student_profile.has_voted
-        
-        return Response({
-            'total_students': total_students,
-            'total_candidates': total_candidates,
-            'total_elections': total_elections,
-            'active_elections': active_elections,
-            'total_votes': total_votes,
-            'voter_turnout': round(turnout, 2),
-            'houses': list(houses),
-            'recent_activities': AuditLogSerializer(recent_activities, many=True).data,
-            'election_results': election_results,
-            'has_voted': has_voted,
-        })
 
 class ResultsViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     
     @action(detail=False, methods=['get'])
     def published(self, request):
+        """Get all published election results"""
         elections = Election.objects.filter(status='result_published')
         results = []
         
         for election in elections:
             candidates_data = []
+            total_votes = election.total_votes_cast
+            
             for candidate in election.candidates.all().order_by('-vote_count'):
-                percentage = (candidate.vote_count / election.total_votes_cast * 100) if election.total_votes_cast > 0 else 0
+                percentage = (candidate.vote_count / total_votes * 100) if total_votes > 0 else 0
                 candidates_data.append({
-                    'candidate_id': candidate.id,
+                    'candidate_id': str(candidate.id),
                     'name': candidate.student.full_name,
                     'position': candidate.get_position_display(),
+                    'house': candidate.house.name if candidate.house else None,
                     'votes': candidate.vote_count,
                     'percentage': round(percentage, 2),
-                    'photo': candidate.profile_photo.url if candidate.profile_photo else None
+                    'photo': candidate.profile_photo.url if candidate.profile_photo else None,
+                    'is_winner': candidate.vote_count == max([c.vote_count for c in election.candidates.all()]) if election.candidates.count() > 0 else False
                 })
             
+            # Determine winner
+            winner = candidates_data[0] if candidates_data else None
+            
             results.append({
-                'election_id': election.id,
+                'election_id': str(election.id),
                 'title': election.title,
                 'election_type': election.get_election_type_display(),
-                'total_votes': election.total_votes_cast,
-                'winner': candidates_data[0] if candidates_data else None,
+                'house': election.house.name if election.house else None,
+                'total_votes': total_votes,
+                'total_candidates': election.candidates.count(),
+                'winner': winner,
                 'candidates': candidates_data,
+                'published_at': election.results_published_at or election.updated_at,
+                'status': election.status
+            })
+        
+        return Response(results)
+    
+    @action(detail=True, methods=['get'])
+    def election(self, request, pk=None):
+        """Get results for a specific election"""
+        try:
+            election = Election.objects.get(id=pk)
+        except Election.DoesNotExist:
+            return Response({'error': 'Election not found'}, status=404)
+        
+        if election.status not in ['result_published', 'locked', 'archived']:
+            return Response({'error': 'Results are not available for this election yet'}, status=400)
+        
+        candidates_data = []
+        total_votes = election.total_votes_cast
+        
+        for candidate in election.candidates.all().order_by('-vote_count'):
+            percentage = (candidate.vote_count / total_votes * 100) if total_votes > 0 else 0
+            candidates_data.append({
+                'candidate_id': str(candidate.id),
+                'name': candidate.student.full_name,
+                'position': candidate.get_position_display(),
+                'house': candidate.house.name if candidate.house else None,
+                'manifesto': candidate.manifesto,
+                'slogan': candidate.campaign_slogan,
+                'votes': candidate.vote_count,
+                'percentage': round(percentage, 2),
+                'photo': candidate.profile_photo.url if candidate.profile_photo else None,
+                'is_winner': candidate.vote_count == max([c.vote_count for c in election.candidates.all()]) if election.candidates.count() > 0 else False
+            })
+        
+        winner = candidates_data[0] if candidates_data else None
+        
+        return Response({
+            'election_id': str(election.id),
+            'title': election.title,
+            'election_type': election.get_election_type_display(),
+            'house': election.house.name if election.house else None,
+            'total_votes': total_votes,
+            'total_candidates': election.candidates.count(),
+            'winner': winner,
+            'candidates': candidates_data,
+            'published_at': election.results_published_at or election.updated_at,
+            'status': election.status,
+            'start_date': election.start_date,
+            'end_date': election.end_date
+        })
+    
+    @action(detail=False, methods=['get'])
+    def my_elections(self, request):
+        """Get results for elections the student participated in"""
+        if not hasattr(request.user, 'student_profile'):
+            return Response({'error': 'Only students can view their results'}, status=403)
+        
+        student = request.user.student_profile
+        
+        # Get elections where this student voted
+        votes = Vote.objects.filter(voter=student).select_related('election')
+        election_ids = [vote.election.id for vote in votes]
+        
+        elections = Election.objects.filter(id__in=election_ids, status='result_published')
+        results = []
+        
+        for election in elections:
+            candidates_data = []
+            total_votes = election.total_votes_cast
+            
+            for candidate in election.candidates.all().order_by('-vote_count'):
+                percentage = (candidate.vote_count / total_votes * 100) if total_votes > 0 else 0
+                candidates_data.append({
+                    'candidate_id': str(candidate.id),
+                    'name': candidate.student.full_name,
+                    'votes': candidate.vote_count,
+                    'percentage': round(percentage, 2),
+                    'is_winner': candidate.vote_count == max([c.vote_count for c in election.candidates.all()]) if election.candidates.count() > 0 else False
+                })
+            
+            # Check if student voted for winner
+            student_vote = votes.filter(election=election).first()
+            voted_for_winner = False
+            if student_vote:
+                winner_candidate = election.candidates.all().order_by('-vote_count').first()
+                voted_for_winner = student_vote.candidate.id == winner_candidate.id if winner_candidate else False
+            
+            results.append({
+                'election_id': str(election.id),
+                'title': election.title,
+                'election_type': election.get_election_type_display(),
+                'total_votes': total_votes,
+                'winner': candidates_data[0] if candidates_data else None,
+                'voted_for_winner': voted_for_winner,
                 'published_at': election.results_published_at or election.updated_at
             })
         
@@ -1199,3 +1473,110 @@ def change_password(self, request):
     )
     
     return Response({'message': 'Password changed successfully'})
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def dashboard_stats(request):
+    """Get dashboard statistics for students"""
+    user = request.user
+    
+    total_elections = Election.objects.count()
+    active_elections = Election.objects.filter(status='active').count()
+    total_candidates = Candidate.objects.filter(status='approved').count()
+    
+    has_voted = False
+    if user.role == 'student' and hasattr(user, 'student_profile'):
+        has_voted = user.student_profile.has_voted
+    
+    return Response({
+        'total_elections': total_elections,
+        'active_elections': active_elections,
+        'total_candidates': total_candidates,
+        'has_voted': has_voted,
+    })
+
+# @api_view(['GET'])
+# @permission_classes([IsAuthenticated])
+# def active_elections(request):
+#     """Get active elections for the current user"""
+#     import logging
+#     logger = logging.getLogger(__name__)
+    
+#     print("=" * 50)
+#     print("📋 active_elections called!")
+#     print(f"👤 User: {request.user}")
+#     print(f"🔑 Authenticated: {request.user.is_authenticated}")
+#     print("=" * 50)
+    
+#     try:
+#         now = timezone.now()
+#         print(f"📅 Current time: {now}")
+        
+#         # Get ALL elections first
+#         all_elections = Election.objects.all()
+#         print(f"📊 Total elections in DB: {all_elections.count()}")
+#         for e in all_elections:
+#             print(f"  - {e.title}: status={e.status}, start={e.start_date}, end={e.end_date}")
+        
+#         # Get active elections
+#         elections = Election.objects.filter(
+#             status='active',
+#             start_date__lte=now,
+#             end_date__gte=now
+#         )
+#         print(f"📊 Active elections found: {elections.count()}")
+        
+#         user = request.user
+#         if user.role == 'student' and hasattr(user, 'student_profile'):
+#             student = user.student_profile
+#             print(f"👤 Student: {student.full_name}")
+#             print(f"   Class: {student.student_class}")
+#             print(f"   House: {student.house.name}")
+            
+#             eligible = []
+#             for e in elections:
+#                 print(f"\n🔍 Checking election: {e.title}")
+#                 print(f"   Min class: {e.min_class_requirement}, Max class: {e.max_class_requirement}")
+#                 print(f"   Student class: {student.student_class}")
+                
+#                 if student.student_class < e.min_class_requirement or student.student_class > e.max_class_requirement:
+#                     print(f"   ❌ Class not eligible")
+#                     continue
+                
+#                 if e.election_type in ['house_captain', 'vice_house_captain']:
+#                     print(f"   🏠 House election: {e.election_type}")
+#                     if e.house:
+#                         print(f"   Election house: {e.house.name}, Student house: {student.house.name}")
+#                         if e.house.id == student.house.id:
+#                             has_voted = Vote.objects.filter(voter=student, election=e).exists()
+#                             print(f"   Has voted: {has_voted}")
+#                             if not has_voted:
+#                                 eligible.append(e)
+#                         else:
+#                             print(f"   ❌ Student not in this house")
+#                     else:
+#                         print(f"   ❌ Election has no house assigned")
+#                 else:
+#                     print(f"   🏫 School-wide election")
+#                     has_voted = Vote.objects.filter(voter=student, election=e).exists()
+#                     print(f"   Has voted: {has_voted}")
+#                     if not has_voted:
+#                         eligible.append(e)
+#             elections = eligible
+#             print(f"\n✅ Eligible elections: {len(elections)}")
+#         else:
+#             print("👤 User is not a student, showing all active elections")
+        
+#         serializer = ElectionSerializer(elections, many=True)
+#         print(f"📤 Returning {len(serializer.data)} elections")
+#         print("=" * 50)
+        
+#         return Response(serializer.data)
+        
+#     except Exception as e:
+#         print(f"❌ ERROR in active_elections: {str(e)}")
+#         import traceback
+#         traceback.print_exc()
+#         return Response({'error': str(e)}, status=500)
+

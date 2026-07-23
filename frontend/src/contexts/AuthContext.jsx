@@ -23,9 +23,12 @@ export const AuthProvider = ({ children }) => {
         setUser(response.data);
         setIsAuthenticated(true);
       } catch (error) {
+        console.error('Auth check failed:', error.response?.status, error.response?.data);
+        // If token is invalid, clear it
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
         setIsAuthenticated(false);
+        setUser(null);
       }
     }
     setLoading(false);
@@ -35,15 +38,18 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await api.post('/auth/login/', { username, password });
       const { access, refresh, user } = response.data;
+      
       localStorage.setItem('access_token', access);
       localStorage.setItem('refresh_token', refresh);
+      
       setUser(user);
       setIsAuthenticated(true);
-      toast.success('Welcome back!');
-      return { success: true };
+      toast.success(`Welcome back, ${user?.username || 'Student'}!`);
+      return { success: true, user };
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Login failed');
-      return { success: false, error: error.response?.data?.error };
+      const errorMsg = error.response?.data?.error || 'Login failed. Please check your credentials.';
+      toast.error(errorMsg);
+      return { success: false, error: errorMsg };
     }
   };
 
@@ -55,10 +61,16 @@ export const AuthProvider = ({ children }) => {
     toast.success('Logged out successfully');
   };
 
+  // Helper to check if user is student
+  const isStudent = user?.role === 'student';
+  const isAdmin = user?.role === 'super_admin' || user?.role === 'election_admin';
+
   const value = {
     user,
     loading,
     isAuthenticated,
+    isStudent,
+    isAdmin,
     login,
     logout,
   };
